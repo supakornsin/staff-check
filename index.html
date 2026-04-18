@@ -13,13 +13,21 @@
         
         .form-group { display: flex; gap: 10px; margin-bottom: 25px; background: #f8fafc; padding: 15px; border-radius: 12px; }
         input { padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; flex: 1; }
-        button { padding: 10px 15px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; background: var(--primary); color: white; }
+        button { padding: 10px 15px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; background: var(--primary); color: white; transition: 0.2s; }
+        button:hover { opacity: 0.9; }
         
         .emp-card { border: 1px solid #e2e8f0; padding: 15px; border-radius: 12px; margin-bottom: 15px; position: relative; }
-        .btn-add-absent { background: #f59e0b; width: 100%; margin-top: 10px; }
-        .absent-item { display: flex; justify-content: space-between; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #f1f5f9; }
+        .btn-delete-emp { position: absolute; top: 10px; right: 10px; background: none; color: #94a3b8; font-size: 11px; padding: 0; }
+        
+        .add-absent-box { background: #fff1f2; padding: 12px; border-radius: 8px; margin-top: 15px; }
+        .add-absent-box label { font-size: 13px; font-weight: bold; color: #991b1b; display: block; margin-bottom: 5px; }
+        .add-absent-inputs { display: flex; gap: 5px; }
+        .add-absent-inputs input { padding: 8px; font-size: 13px; }
+        .btn-save-absent { background: #f59e0b; padding: 8px 12px; font-size: 13px; white-space: nowrap; }
+
+        .absent-item { display: flex; justify-content: space-between; align-items: center; font-size: 13px; padding: 8px 0; border-bottom: 1px solid #f1f5f9; }
+        .btn-del-record { background: none; border: none; color: var(--danger); cursor: pointer; font-size: 14px; padding: 0 5px; }
         .total-deduct { text-align: right; color: var(--danger); font-weight: bold; margin-top: 10px; font-size: 1.1em; }
-        .btn-delete-emp { position: absolute; top: 10px; right: 10px; background: none; color: #94a3b8; font-size: 11px; }
     </style>
 </head>
 <body>
@@ -38,7 +46,7 @@
 </div>
 
 <script>
-    // URL Firebase ของคุณ
+    // URL Firebase ของคุณ (ใส่ให้แล้ว)
     const BASE_URL = "https://date-432e4-default-rtdb.asia-southeast1.firebasedatabase.app/employees";
 
     // 1. โหลดข้อมูลจาก Firebase
@@ -72,14 +80,20 @@
         loadData();
     }
 
-    // 3. บันทึกวันลาและเหตุผล
+    // 3. บันทึกวันลา (ดึงจากปฏิทิน)
     async function addAbsent(id, currentData) {
-        const date = prompt("ระบุวันที่ขาด (เช่น 18/04/2026):", new Date().toLocaleDateString('th-TH'));
-        const reason = prompt("ระบุเหตุผล:");
-        if (!date || reason === null) return;
+        const dateInput = document.getElementById(`date-${id}`).value;
+        const reasonInput = document.getElementById(`reason-${id}`).value;
+
+        if (!dateInput) return alert("กรุณาเลือกวันที่จากปฏิทิน");
+        if (!reasonInput) return alert("กรุณาระบุเหตุผลที่ลา");
+
+        // แปลงรูปแบบวันที่จาก YYYY-MM-DD เป็น DD/MM/YYYY
+        const [year, month, day] = dateInput.split('-');
+        const formattedDate = `${day}/${month}/${year}`;
 
         const records = currentData.absentRecords || [];
-        records.push({ date, reason });
+        records.push({ date: formattedDate, reason: reasonInput });
 
         await fetch(`${BASE_URL}/${id}/absentRecords.json`, {
             method: 'PUT',
@@ -88,14 +102,28 @@
         loadData();
     }
 
-    // 4. ลบพนักงาน
+    // 4. ลบประวัติวันลา (รายวัน)
+    async function deleteAbsentRecord(empId, recordIndex, currentData) {
+        if (!confirm("ต้องการลบประวัติการลานี้ใช่หรือไม่? (เงินหักจะถูกคืนอัตโนมัติ)")) return;
+
+        let records = currentData.absentRecords || [];
+        records.splice(recordIndex, 1); // ลบข้อมูลตามตำแหน่งที่กด
+
+        await fetch(`${BASE_URL}/${empId}/absentRecords.json`, {
+            method: 'PUT',
+            body: JSON.stringify(records)
+        });
+        loadData();
+    }
+
+    // 5. ลบพนักงาน
     async function deleteEmployee(id) {
-        if (!confirm("ต้องการลบพนักงานคนนี้ใช่หรือไม่?")) return;
+        if (!confirm("ต้องการลบพนักงานคนนี้ออกจากระบบใช่หรือไม่?")) return;
         await fetch(`${BASE_URL}/${id}.json`, { method: 'DELETE' });
         loadData();
     }
 
-    // 5. แสดงผลบนหน้าจอ
+    // 6. แสดงผลบนหน้าจอ
     function render(employees) {
         const listDiv = document.getElementById('employeeList');
         listDiv.innerHTML = '';
@@ -108,21 +136,31 @@
             const card = document.createElement('div');
             card.className = 'emp-card';
             card.innerHTML = `
-                <button class="btn-delete-emp" onclick="deleteEmployee('${id}')">ลบชื่อ</button>
+                <button class="btn-delete-emp" onclick="deleteEmployee('${id}')">ลบชื่อพนักงาน</button>
                 <h3 style="margin:0">${emp.name}</h3>
                 <small>รายได้วันละ: ${emp.salary.toLocaleString()} บาท</small>
                 
-                <div style="margin-top:10px; border-top: 1px dashed #eee; padding-top:10px;">
-                    ${records.map(r => `
+                <div class="add-absent-box">
+                    <label>📅 เลือกวันที่และระบุเหตุผล:</label>
+                    <div class="add-absent-inputs">
+                        <input type="date" id="date-${id}">
+                        <input type="text" id="reason-${id}" placeholder="เช่น ป่วย, ธุระ">
+                        <button class="btn-save-absent" onclick='addAbsent("${id}", ${JSON.stringify(emp)})'>บันทึก</button>
+                    </div>
+                </div>
+
+                <div style="margin-top:10px; padding-top:10px;">
+                    ${records.map((r, index) => `
                         <div class="absent-item">
-                            <span>📅 ${r.date}</span>
-                            <span>${r.reason}</span>
+                            <div>
+                                <strong>${r.date}</strong> <span style="color:#64748b; margin-left:8px;">(${r.reason})</span>
+                            </div>
+                            <button class="btn-del-record" onclick='deleteAbsentRecord("${id}", ${index}, ${JSON.stringify(emp)})' title="ลบรายการนี้">❌</button>
                         </div>
                     `).join('')}
                 </div>
 
                 <div class="total-deduct">หักรวม: -${totalDeduct.toLocaleString()} บาท</div>
-                <button class="btn-add-absent" onclick='addAbsent("${id}", ${JSON.stringify(emp)})'>+ บันทึกวันขาด/ลา</button>
             `;
             listDiv.appendChild(card);
         });
