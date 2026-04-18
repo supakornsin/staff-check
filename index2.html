@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบเช็คพนักงาน Online (Firebase)</title>
+    <style>
+        :root { --primary: #2563eb; --danger: #ef4444; --bg: #f1f5f9; --dark: #1e293b; }
+        body { font-family: 'Tahoma', sans-serif; background: var(--bg); padding: 20px; color: var(--dark); }
+        .container { max-width: 600px; margin: auto; background: white; padding: 25px; border-radius: 16px; box-shadow: 0 10px 15px rgba(0,0,0,0.05); }
+        h1 { text-align: center; color: var(--primary); margin-bottom: 5px; }
+        .status { text-align: center; font-size: 12px; margin-bottom: 20px; color: #16a34a; }
+        
+        .form-group { display: flex; gap: 10px; margin-bottom: 25px; background: #f8fafc; padding: 15px; border-radius: 12px; }
+        input { padding: 10px; border: 1px solid #cbd5e1; border-radius: 8px; flex: 1; }
+        button { padding: 10px 15px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; background: var(--primary); color: white; }
+        
+        .emp-card { border: 1px solid #e2e8f0; padding: 15px; border-radius: 12px; margin-bottom: 15px; position: relative; }
+        .btn-add-absent { background: #f59e0b; width: 100%; margin-top: 10px; }
+        .absent-item { display: flex; justify-content: space-between; font-size: 13px; padding: 5px 0; border-bottom: 1px solid #f1f5f9; }
+        .total-deduct { text-align: right; color: var(--danger); font-weight: bold; margin-top: 10px; font-size: 1.1em; }
+        .btn-delete-emp { position: absolute; top: 10px; right: 10px; background: none; color: #94a3b8; font-size: 11px; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1>👥 เช็คพนักงาน Online</h1>
+    <div class="status" id="db-status">กำลังเชื่อมต่อฐานข้อมูล...</div>
+
+    <div class="form-group">
+        <input type="text" id="empName" placeholder="ชื่อพนักงาน">
+        <input type="number" id="empSalary" placeholder="เงิน/วัน">
+        <button onclick="addEmployee()">เพิ่ม</button>
+    </div>
+
+    <div id="employeeList"></div>
+</div>
+
+<script>
+    // URL Firebase ของคุณ
+    const BASE_URL = "https://date-432e4-default-rtdb.asia-southeast1.firebasedatabase.app/employees";
+
+    // 1. โหลดข้อมูลจาก Firebase
+    async function loadData() {
+        try {
+            const response = await fetch(`${BASE_URL}.json`);
+            const data = await response.json();
+            document.getElementById('db-status').innerText = "● เชื่อมต่อออนไลน์แล้ว";
+            render(data || {});
+        } catch (e) {
+            document.getElementById('db-status').innerText = "○ เชื่อมต่อล้มเหลว";
+        }
+    }
+
+    // 2. เพิ่มพนักงานใหม่
+    async function addEmployee() {
+        const name = document.getElementById('empName').value;
+        const salary = document.getElementById('empSalary').value;
+        if (!name || !salary) return alert("กรุณากรอกข้อมูลให้ครบ");
+
+        const id = Date.now();
+        const newEmp = { name, salary: parseFloat(salary), absentRecords: [] };
+
+        await fetch(`${BASE_URL}/${id}.json`, {
+            method: 'PUT',
+            body: JSON.stringify(newEmp)
+        });
+        
+        document.getElementById('empName').value = '';
+        document.getElementById('empSalary').value = '';
+        loadData();
+    }
+
+    // 3. บันทึกวันลาและเหตุผล
+    async function addAbsent(id, currentData) {
+        const date = prompt("ระบุวันที่ขาด (เช่น 18/04/2026):", new Date().toLocaleDateString('th-TH'));
+        const reason = prompt("ระบุเหตุผล:");
+        if (!date || reason === null) return;
+
+        const records = currentData.absentRecords || [];
+        records.push({ date, reason });
+
+        await fetch(`${BASE_URL}/${id}/absentRecords.json`, {
+            method: 'PUT',
+            body: JSON.stringify(records)
+        });
+        loadData();
+    }
+
+    // 4. ลบพนักงาน
+    async function deleteEmployee(id) {
+        if (!confirm("ต้องการลบพนักงานคนนี้ใช่หรือไม่?")) return;
+        await fetch(`${BASE_URL}/${id}.json`, { method: 'DELETE' });
+        loadData();
+    }
+
+    // 5. แสดงผลบนหน้าจอ
+    function render(employees) {
+        const listDiv = document.getElementById('employeeList');
+        listDiv.innerHTML = '';
+
+        Object.keys(employees).forEach(id => {
+            const emp = employees[id];
+            const records = emp.absentRecords || [];
+            const totalDeduct = records.length * emp.salary;
+
+            const card = document.createElement('div');
+            card.className = 'emp-card';
+            card.innerHTML = `
+                <button class="btn-delete-emp" onclick="deleteEmployee('${id}')">ลบชื่อ</button>
+                <h3 style="margin:0">${emp.name}</h3>
+                <small>รายได้วันละ: ${emp.salary.toLocaleString()} บาท</small>
+                
+                <div style="margin-top:10px; border-top: 1px dashed #eee; padding-top:10px;">
+                    ${records.map(r => `
+                        <div class="absent-item">
+                            <span>📅 ${r.date}</span>
+                            <span>${r.reason}</span>
+                        </div>
+                    `).join('')}
+                </div>
+
+                <div class="total-deduct">หักรวม: -${totalDeduct.toLocaleString()} บาท</div>
+                <button class="btn-add-absent" onclick='addAbsent("${id}", ${JSON.stringify(emp)})'>+ บันทึกวันขาด/ลา</button>
+            `;
+            listDiv.appendChild(card);
+        });
+    }
+
+    // โหลดข้อมูลครั้งแรก และตั้งเวลาให้อัปเดตทุก 5 วินาที
+    loadData();
+    setInterval(loadData, 5000);
+</script>
+
+</body>
+</html>
